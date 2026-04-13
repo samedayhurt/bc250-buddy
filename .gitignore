@@ -1,0 +1,14 @@
+# Editor / OS cruft
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
+
+# Local build/test leftovers
+*.log
+/tmp/
+
+# Don't commit anything that could carry identifying data
+local.env
+*.local.*
