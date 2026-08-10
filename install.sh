@@ -4,6 +4,8 @@
 # Usage:
 #   ./install.sh                 # interactive menu
 #   ./install.sh all             # run every module in order
+#   ./install.sh perf            # performance modules only
+#   ./install.sh stream          # streaming modules only (wifi, sunshine, tailscale, watchdog)
 #   ./install.sh gpu             # run a single module
 #   ./install.sh verify          # print status report
 #   BC250_ASSUME_YES=1 ./install.sh all   # unattended (dangerous — read the scripts)
@@ -34,31 +36,50 @@ MENU_ITEMS=(
     "cpu:CPU overclock (~3.85 GHz)"
     "mit:Disable CPU mitigations (+3-5% FPS)"
     "wifi:WiFi optimization (if not on Ethernet)"
+    "sunshine:Sunshine host — software encode + KMS capture"
+    "tailscale:Tailscale — stream from outside the LAN"
+    "watchdog:Hardware watchdog + crash forensics"
     "verify:Verify current system state"
-    "all:Run 1-5 in order (mem, gpu, cpu, mit, wifi)"
+    "perf:Performance set (mem, gpu, cpu, mit)"
+    "stream:Streaming set (wifi, sunshine, tailscale, watchdog)"
+    "all:Everything, in order"
     "revert:Revert menu"
     "quit:Quit"
 )
 
 run_module() {
     case "$1" in
-        gpu)    bash "$SCRIPTS/01-gpu-governor.sh" ;;
-        mem)    bash "$SCRIPTS/02-memory-zswap.sh" ;;
-        cpu)    bash "$SCRIPTS/03-cpu-overclock.sh" ;;
-        mit)    bash "$SCRIPTS/04-mitigations-off.sh" ;;
-        wifi)   bash "$SCRIPTS/05-wifi-optimize.sh" ;;
-        verify) bash "$SCRIPTS/99-verify.sh" ;;
-        all)
+        gpu)       bash "$SCRIPTS/01-gpu-governor.sh" ;;
+        mem)       bash "$SCRIPTS/02-memory-zswap.sh" ;;
+        cpu)       bash "$SCRIPTS/03-cpu-overclock.sh" ;;
+        mit)       bash "$SCRIPTS/04-mitigations-off.sh" ;;
+        wifi)      bash "$SCRIPTS/05-wifi-optimize.sh" ;;
+        sunshine)  bash "$SCRIPTS/06-sunshine.sh" ;;
+        tailscale) bash "$SCRIPTS/07-tailscale.sh" ;;
+        watchdog)  bash "$SCRIPTS/08-watchdog.sh" ;;
+        verify)    bash "$SCRIPTS/99-verify.sh" ;;
+        perf)
             # Memory first (reduces OOM risk while layering other packages),
-            # then GPU governor, then CPU overclock, then mitigations, then WiFi.
+            # then GPU governor, then CPU overclock, then mitigations.
             # Each module offers its own reboot prompt.
             bash "$SCRIPTS/02-memory-zswap.sh"
             bash "$SCRIPTS/01-gpu-governor.sh"
             bash "$SCRIPTS/03-cpu-overclock.sh"
             bash "$SCRIPTS/04-mitigations-off.sh"
-            bash "$SCRIPTS/05-wifi-optimize.sh"
             ;;
-        *)      err "Unknown module: $1"; return 2 ;;
+        stream)
+            # Network first: fixing the roam-scan stutter before you start
+            # streaming saves you from blaming Sunshine for a radio problem.
+            bash "$SCRIPTS/05-wifi-optimize.sh"
+            bash "$SCRIPTS/06-sunshine.sh"
+            bash "$SCRIPTS/07-tailscale.sh"
+            bash "$SCRIPTS/08-watchdog.sh"
+            ;;
+        all)
+            run_module perf
+            run_module stream
+            ;;
+        *)         err "Unknown module: $1"; return 2 ;;
     esac
 }
 
@@ -70,6 +91,9 @@ revert_menu() {
         "cpu:CPU overclock"
         "mit:CPU mitigations"
         "wifi:WiFi tweaks"
+        "sunshine:Sunshine host config"
+        "tailscale:Tailscale"
+        "watchdog:Watchdog + heartbeat"
         "back:Back to main menu"
     )
     PS3=$'\nChoose revert action: '
@@ -82,11 +106,14 @@ revert_menu() {
         [[ -z "$choice" ]] && continue
         local key="${keys[$((REPLY-1))]}"
         case "$key" in
-            gpu)  bash "$SCRIPTS/revert/revert-gpu-governor.sh" ;;
-            mem)  bash "$SCRIPTS/revert/revert-memory-zswap.sh" ;;
-            cpu)  bash "$SCRIPTS/revert/revert-cpu-overclock.sh" ;;
-            mit)  bash "$SCRIPTS/revert/revert-mitigations.sh" ;;
-            wifi) bash "$SCRIPTS/revert/revert-wifi.sh" ;;
+            gpu)       bash "$SCRIPTS/revert/revert-gpu-governor.sh" ;;
+            mem)       bash "$SCRIPTS/revert/revert-memory-zswap.sh" ;;
+            cpu)       bash "$SCRIPTS/revert/revert-cpu-overclock.sh" ;;
+            mit)       bash "$SCRIPTS/revert/revert-mitigations.sh" ;;
+            wifi)      bash "$SCRIPTS/revert/revert-wifi.sh" ;;
+            sunshine)  bash "$SCRIPTS/revert/revert-sunshine.sh" ;;
+            tailscale) bash "$SCRIPTS/revert/revert-tailscale.sh" ;;
+            watchdog)  bash "$SCRIPTS/revert/revert-watchdog.sh" ;;
             back) return 0 ;;
         esac
     done

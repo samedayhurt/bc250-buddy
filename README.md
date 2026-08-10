@@ -2,6 +2,10 @@
 
 Scripted setup for turning an **ASRock BC-250** (Xbox Series S APU board) into a working, overclocked Steam Machine on **Bazzite**. Built from the excellent [OldLamer YouTube series](https://www.youtube.com/@OldLamer) (Parts I–XV) and tested on bazzite-deck running kernel 6.17.x.
 
+It also sets the box up as a **Sunshine/Moonlight streaming host over Tailscale** —
+see **[STREAMING.md](STREAMING.md)** for that half, including the Wi-Fi bug that
+made streaming stutter every 65 seconds and eventually hard-locked the machine.
+
 Everything here is idempotent, per-step confirmable, and comes with revert scripts.
 
 ---
@@ -17,13 +21,19 @@ cd bc250-buddy
 Or pick a single module:
 
 ```bash
-./install.sh gpu       # GPU governor
-./install.sh mem       # zswap + swapfile
-./install.sh cpu       # CPU overclock
-./install.sh mit       # mitigations=off
-./install.sh wifi      # WiFi tuning
-./install.sh verify    # status report
-./install.sh all       # everything, in order
+./install.sh gpu        # GPU governor
+./install.sh mem        # zswap + swapfile
+./install.sh cpu        # CPU overclock
+./install.sh mit        # mitigations=off
+./install.sh wifi       # WiFi tuning + roam-scan / power-save fixes
+./install.sh sunshine   # Sunshine host (software encode, KMS capture)
+./install.sh tailscale  # Tailscale, for streaming from outside the LAN
+./install.sh watchdog   # hardware watchdog + crash forensics heartbeat
+./install.sh verify     # status report
+
+./install.sh perf       # performance set: mem, gpu, cpu, mit
+./install.sh stream     # streaming set:   wifi, sunshine, tailscale, watchdog
+./install.sh all        # everything, in order
 ```
 
 Unattended (review the scripts first):
@@ -36,13 +46,26 @@ BC250_ASSUME_YES=1 ./install.sh all
 
 ## What this does
 
+### Performance (`./install.sh perf`)
+
 | # | Module | Effect |
 |---|---|---|
 | 1 | GPU governor (`cyan-skillfish-governor-smu`) | GPU now scales 350–2230 MHz instead of being stuck at ~1000 MHz |
 | 2 | zswap + 32 GB Btrfs swapfile | Stops OOM crashes during shader compilation on the shared 16 GB GDDR6 |
 | 3 | CPU overclock (`bc250_smu_oc`) | 3493 MHz → **3842 MHz** (+10%) at 1150 mV, thermally safe |
 | 4 | `mitigations=off` kernel arg | +3–5% FPS in CPU-bound games |
-| 5 | WiFi tuning | rtw89 power-save off, NetworkManager powersave off, `fq_codel` + anti-bufferbloat sysctls |
+
+### Streaming (`./install.sh stream`)
+
+| # | Module | Effect |
+|---|---|---|
+| 5 | WiFi tuning | Stops iwd roam-scanning (the ~65 s stutter), kills power-save at all three layers, `fq_codel` + anti-bufferbloat sysctls |
+| 6 | Sunshine host | Forces software H.264 — the BC-250 has **no hardware encoder** — verifies `cap_sys_admin` for KMS capture, enables the service |
+| 7 | Tailscale | Stream from anywhere with no port forwarding, plus direct-vs-DERP-relay diagnosis |
+| 8 | Watchdog + forensics | Turns a hard lockup into a 60 s auto-reboot; fsync'd heartbeat so you can tell "the box died" from "the network died" |
+
+Full write-up, client setup for Android/Fire TV/desktop/Apple, and a triage
+runbook: **[STREAMING.md](STREAMING.md)**.
 
 ### Measured before/after (BC-250 #1, bazzite-deck)
 
@@ -53,6 +76,10 @@ BC250_ASSUME_YES=1 ./install.sh all
 | Swap backing | zRAM only (~1.8 GB) | **zswap + 32 GB disk** |
 | CPU mitigations | On | **Off** |
 | WiFi latency (rtw89 USB) | 1,500–9,500 ms | **6–200 ms** |
+| WiFi power-save idle ping | 124 ms avg / 70 ms jitter | **63 ms avg / 1.8 ms jitter** |
+| iwd roam-scans per boot | one every ~65 s | **0** |
+| Stream stutter | every 1–2 min | **gone** |
+| Recovery from a hard lock | manual power-cycle | **~60 s auto-reboot** |
 
 ---
 
@@ -160,13 +187,58 @@ Adds `mitigations=off` to kernel args. Worth a few percent FPS in CPU-bound game
 
 ### 5. WiFi optimization
 
-Only useful if you can't run Ethernet. The three config files are:
+Only useful if you can't run Ethernet — but if you *are* on WiFi and streaming,
+this module is not optional. The files it writes:
 
-- `/etc/modprobe.d/rtw89-fix.conf` — disables rtw89 driver power save
+- `/etc/iwd/main.conf` — **stops roam-scanning.** iwd scans every ~65 s even on a stationary box with one AP, which is exactly the "stutters every minute or two" complaint, and on USB dongles it eventually wedges the radio and hard-locks the machine. See [STREAMING.md § The 65-second stutter](STREAMING.md#the-65-second-stutter).
+- `/etc/modprobe.d/rtw89-fix.conf` — disables the rtw89 driver's *internal* PS state machine (a separate layer from mac80211 power-save)
 - `/etc/NetworkManager/conf.d/wifi-fix.conf` — disables NM WiFi power save
+- `/etc/NetworkManager/dispatcher.d/99-wifi-powersave-off` — re-asserts power-save off on every link-up, because `nmcli … powersave 2` **does not survive a reboot under the iwd backend**
 - `/etc/sysctl.d/90-wifi-tune.conf` — `fq_codel`, ECN, TCP Fast Open
 
 > Note: USB WiFi adapters frequently work better on the **2.4 GHz band** than 5 GHz due to the short integrated antennas. YMMV.
+
+### 6. Sunshine host
+
+Forces software H.264 encoding into `~/.config/sunshine/sunshine.conf` (existing
+config is backed up first), because this GPU has **no video-encode block** —
+there are no VA-API encode entrypoints and anything but `encoder = software`
+gives you a black stream. Also verifies `cap_sys_admin` on the binary (needed for
+KMS capture), checks that a display output is actually connected, and enables the
+service.
+
+Sunshine ships in the Bazzite image; this does not install anything.
+
+```bash
+BC250_SW_PRESET=superfast BC250_SW_TUNE=zerolatency BC250_MIN_THREADS=4 \
+    ./install.sh sunshine
+```
+
+### 7. Tailscale
+
+Enables `tailscaled` (also already in the Bazzite image — don't layer it), joins
+your tailnet, adds `tailscale0` to firewalld's trusted zone, and reports whether
+peers get a direct UDP path or a DERP relay. Relayed peers connect and then
+stutter, which is the most commonly misdiagnosed remote-streaming failure.
+
+```bash
+BC250_TS_HOSTNAME=bc250 ./install.sh tailscale
+```
+
+### 8. Watchdog + crash forensics
+
+Arms the SoC's SP5100 TCO timer via systemd so a hard lockup becomes a ~60 s
+auto-reboot instead of a dead box until someone walks over to it. Optionally
+installs `bc250-hb.service`, an fsync'd heartbeat that records the exact moment
+the machine stopped executing — the only way to tell "the box died" apart from
+"the network died" after the fact.
+
+```bash
+BC250_WD_RUNTIME=60 BC250_WD_HEARTBEAT=yes ./install.sh watchdog
+```
+
+Only recovers a *kernel* wedge. A VRM or PSU trip leaves the board off and no
+software can help.
 
 ---
 
@@ -176,7 +248,11 @@ Only useful if you can't run Ethernet. The three config files are:
 ./install.sh verify
 ```
 
-Reports which modules are live and prints GPU clock states, CPU average MHz, swap usage, kargs, and WiFi config.
+Reports which modules are live and prints GPU clock states, CPU average MHz,
+machine-check error counts by core, swap usage, kargs, WiFi link quality and
+roam-scan/probe-failure counts, Sunshine's encoder and capability state, the
+Tailscale path, the watchdog state, and whether the *previous* boot ended in a
+clean shutdown or a hard lock.
 
 ## Reverting
 
@@ -188,6 +264,9 @@ bash scripts/revert/revert-memory-zswap.sh
 bash scripts/revert/revert-cpu-overclock.sh
 bash scripts/revert/revert-mitigations.sh
 bash scripts/revert/revert-wifi.sh
+bash scripts/revert/revert-sunshine.sh
+bash scripts/revert/revert-tailscale.sh
+bash scripts/revert/revert-watchdog.sh
 ```
 
 If the system refuses to boot after an overclock, pick the previous `rpm-ostree` deployment from the GRUB menu.
@@ -221,6 +300,10 @@ Known-affected: Crimson Desert (may already be fixed in Proton Experimental Blee
 - **GPU stuck at low clocks** — `systemctl restart cyan-skillfish-governor-smu`, then re-check `cat /sys/class/drm/card*/device/pp_dpm_sclk`.
 - **Boot failure after overclock** — GRUB → previous deployment, then `sudo systemctl disable bc250-smu-oc`.
 - **WiFi dropouts** — check `journalctl -u NetworkManager` for reconnect loops; try the 2.4 GHz band; ultimately, plug in Ethernet.
+- **Random hard lockups with no shutdown sequence** — `journalctl -b -1 | tail -20`. If the log just stops, see [STREAMING.md §8](STREAMING.md#8-lessons-learned): the usual culprits are a wedged USB WiFi dongle and, second, corrected machine-check errors from too aggressive an undervolt.
+- **Stream stutters every minute or two** — iwd roam-scanning. Run `./install.sh wifi`.
+- **Moonlight connects but the picture is black** — `encoder` isn't `software`, or `cap_sys_admin` is missing from the Sunshine binary, or nothing is plugged into the video output. Run `./install.sh sunshine`.
+- **Stream is fine on the LAN, unplayable remotely** — you're on a DERP relay. `tailscale ping <host>` from the client; see [STREAMING.md §4.3](STREAMING.md#43-direct-vs-relayed--the-thing-that-decides-playability).
 
 ---
 
