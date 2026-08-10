@@ -5,16 +5,17 @@
 # 'bc250-cu-live-manager' script uses umr to rewrite the gfx1013 registers that
 # control CU enumeration and WGP dispatch, routing all 20 WGPs (40 CUs).
 #
-# This module does NOT ship that script — it is community-distributed with no
-# license or upstream URL in the file, so bundling it here would be wrong. You
-# supply it; this wires it up reproducibly and records the caveats.
+# The manager script is vendored at third-party/bc250-cu-live-manager.sh. It has
+# no author, license or upstream URL, so it is kept out of this repo's MIT scope
+# and documented in third-party/NOTICE.md. Delete that directory and this module
+# falls back to asking for a path.
 #
 # NOTE: deliberately excluded from './install.sh perf' and './install.sh all'.
 # It writes low-level GPU registers and raises power draw on a board that is
 # easy to underfeed. Opt in explicitly.
 #
 # Env overrides:
-#   BC250_CU_MANAGER=/path/to/bc250-cu-live-manager.sh   # required
+#   BC250_CU_MANAGER=/path/to/bc250-cu-live-manager.sh   # override the vendored copy
 #   BC250_CU_PROFILE=all                                 # 'all' or 'stock'
 
 set -euo pipefail
@@ -55,9 +56,15 @@ require_confirm "Proceed?"
 # ---------------------------------------------------------------------------
 # 1. Locate the manager script (we don't ship it)
 # ---------------------------------------------------------------------------
+VENDORED="$HERE/../third-party/bc250-cu-live-manager.sh"
+# Pinned checksum of the vendored copy — see third-party/NOTICE.md. Warn rather
+# than refuse on a mismatch: you may have swapped in a newer community build on
+# purpose, but you should know it isn't the version this repo was tested with.
+VENDORED_SHA=9443d292f7c06378354119eb77a6661f90ec10749bf4c5d5d95291c44150101c
+
 SRC="${BC250_CU_MANAGER:-}"
 if [[ -z "$SRC" ]]; then
-    for cand in ./bc250-cu-live-manager.sh "$HOME/bc250-cu-live-manager.sh" "$DEST"; do
+    for cand in "$VENDORED" ./bc250-cu-live-manager.sh "$HOME/bc250-cu-live-manager.sh" "$DEST"; do
         [[ -r "$cand" ]] && { SRC="$cand"; break; }
     done
 fi
@@ -66,22 +73,37 @@ if [[ -z "$SRC" || ! -r "$SRC" ]]; then
     err "Could not find bc250-cu-live-manager.sh."
     cat <<'EOF'
 
-This repo does not bundle it — it is community-distributed and carries no
-license or upstream URL, so redistributing it under this repo's MIT terms
-would not be legitimate.
-
-Get it from the BC-250 community (Discord / Telegram links in the README),
-then point this module at it:
+It normally ships at third-party/bc250-cu-live-manager.sh. If you removed that
+directory deliberately, point this module at your own copy:
 
     BC250_CU_MANAGER=~/Downloads/bc250-cu-live-manager.sh ./install.sh cu
 
-Sanity-check what you downloaded first. It writes GPU registers as root:
+Sanity-check whatever you supply first — it writes GPU registers as root:
 
     grep -n 'umr\|mmCC_GC\|mmSPI_PG\|mmRLC_PG' bc250-cu-live-manager.sh | head
 EOF
     exit 1
 fi
+
 ok "Using manager script: $SRC"
+
+if command -v sha256sum >/dev/null 2>&1; then
+    got="$(sha256sum "$SRC" | awk '{print $1}')"
+    if [[ "$got" == "$VENDORED_SHA" ]]; then
+        ok "Checksum matches the version this repo was tested against."
+    else
+        warn "Checksum differs from the pinned version — this is not the build we tested."
+        warn "  got:      $got"
+        warn "  expected: $VENDORED_SHA"
+        warn "Read third-party/NOTICE.md. Continue only if you know what changed."
+        require_confirm "Continue with this script anyway?" || exit 1
+    fi
+fi
+
+if [[ -r "$HERE/../third-party/NOTICE.md" ]]; then
+    log "Provenance: this script has no author, license, or upstream URL."
+    log "See third-party/NOTICE.md for what was audited before vendoring it."
+fi
 
 # ---------------------------------------------------------------------------
 # 2. umr — the register-access tool it drives

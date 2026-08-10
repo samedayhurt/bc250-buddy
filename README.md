@@ -261,18 +261,28 @@ The die has 40 CUs in 20 WGP pairs across 4 shader arrays, and amdgpu enumerates
 gfx1013 registers (`mmCC_GC_SHADER_ARRAY_CONFIG`, `mmSPI_PG_ENABLE_STATIC_WGP_MASK`,
 `mmRLC_PG_ALWAYS_ON_WGP_MASK`) that control CU enumeration and WGP dispatch.
 
-This module **does not ship that script.** It is community-distributed with no
-license or upstream URL in the file, so bundling it under this repo's MIT terms
-would not be legitimate. Get it from the [Discord](https://discord.com/invite/8eZfFWhczz)
-or [Telegram](https://t.me/BC250public), then:
+Stock layout is **6 active CUs per row** — WGP0–2 (CU0–5) enabled, WGP3–4
+(CU6–9) factory-disabled across all four SE/SH rows. That's the 24. A full apply
+routes 10 per row.
 
 ```bash
-BC250_CU_MANAGER=~/Downloads/bc250-cu-live-manager.sh ./install.sh cu
+./install.sh cu
 ```
 
-The module layers `umr` if needed, installs the script to `/usr/local/bin`
-(which is `/var/usrlocal` on Fedora Atomic, so it survives image updates),
-applies the profile, and installs the oneshot boot service that re-applies it.
+The manager script is **vendored at `third-party/bc250-cu-live-manager.sh`** and
+pinned by checksum. It carries no author, license, or upstream URL, so it sits
+outside this repo's MIT scope — provenance and the audit done before vendoring it
+are in [third-party/NOTICE.md](third-party/NOTICE.md). To use your own copy
+instead:
+
+```bash
+BC250_CU_MANAGER=/path/to/your/copy.sh ./install.sh cu
+```
+
+The module layers `umr` if needed, verifies the checksum, installs the script to
+`/usr/local/bin` (which is `/var/usrlocal` on Fedora Atomic, so it survives image
+updates), applies the profile, and installs the oneshot boot service that
+re-applies it after every boot.
 
 **Be honest about what you get.** After a full apply the dashboard reports
 `SPI total : 40/40 CUs`, but also `Driver lock: 24/40 CUs active` and
@@ -373,5 +383,10 @@ PRs welcome — especially chip-tier overclock tables and notes from revisions I
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+**Exception:** `third-party/` is not covered by that license. It vendors a
+community tool with no stated author or license — see
+[third-party/NOTICE.md](third-party/NOTICE.md). Nothing else in the repo depends
+on it; `rm -rf third-party/` is safe.
 
 The scripts modify kernel args, layer packages, and overclock hardware. Use at your own risk. I've run every module on at least one BC-250 without incident, but your board, PSU, and cooling are not mine.
