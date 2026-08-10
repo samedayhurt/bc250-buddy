@@ -28,6 +28,34 @@ else
     warn "cyan-skillfish-governor-smu not active."
 fi
 
+# --- GPU compute units ---
+printf '\n[GPU compute units]\n'
+# active_cu_number lives in debugfs (amdgpu_gpu_info), which is root-only — this
+# report stays password-free, so treat an empty result as "not readable here"
+# rather than printing a misleading value.
+cu_active=$(grep -h 'active_cu_number' /sys/kernel/debug/dri/*/amdgpu_gpu_info 2>/dev/null | head -1 | tr -d ' ')
+if [[ -x /usr/local/bin/bc250-cu-live-manager ]]; then
+    if service_enabled bc250-cu-live-manager.service; then
+        ok "bc250-cu-live-manager is installed and enabled at boot."
+    else
+        warn "bc250-cu-live-manager installed but NOT enabled — the unlock won't survive a reboot."
+    fi
+    if [[ -r /etc/bc250-cu-live-manager.conf ]]; then
+        printf '   boot profile: %s\n' "$(grep -m1 'BC250_WGP_MASKS' /etc/bc250-cu-live-manager.conf 2>/dev/null || echo 'not saved')"
+        printf '     (0x1f per shader array = all 5 WGP pairs routed)\n'
+    fi
+    # Don't shell out to the manager: 'status' needs root and this report must
+    # stay non-destructive and password-free.
+    if [[ -n "$cu_active" ]]; then
+        printf '   driver topology: %s   (stays 24 unless bc250_cc_write_mode is exposed)\n' "$cu_active"
+    fi
+    printf '   routed-vs-enumerated CU counts: sudo bc250-cu-live-manager status\n'
+else
+    log "bc250-cu-live-manager not installed (stock CU topology)."
+    [[ -n "$cu_active" ]] && printf '   driver topology: %s\n' "$cu_active"
+fi
+command -v umr >/dev/null 2>&1 && printf '   umr: present\n' || printf '   umr: absent (required by the CU manager)\n'
+
 # --- CPU overclock ---
 printf '\n[CPU overclock]\n'
 if systemctl is-active --quiet bc250-smu-oc; then

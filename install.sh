@@ -39,6 +39,7 @@ MENU_ITEMS=(
     "sunshine:Sunshine host — software encode + KMS capture"
     "tailscale:Tailscale — stream from outside the LAN"
     "watchdog:Hardware watchdog + crash forensics"
+    "cu:GPU compute-unit (WGP) unlock — experimental, opt-in"
     "verify:Verify current system state"
     "perf:Performance set (mem, gpu, cpu, mit)"
     "stream:Streaming set (wifi, sunshine, tailscale, watchdog)"
@@ -57,6 +58,7 @@ run_module() {
         sunshine)  bash "$SCRIPTS/06-sunshine.sh" ;;
         tailscale) bash "$SCRIPTS/07-tailscale.sh" ;;
         watchdog)  bash "$SCRIPTS/08-watchdog.sh" ;;
+        cu)        bash "$SCRIPTS/09-cu-unlock.sh" ;;
         verify)    bash "$SCRIPTS/99-verify.sh" ;;
         perf)
             # Memory first (reduces OOM risk while layering other packages),
@@ -76,6 +78,9 @@ run_module() {
             bash "$SCRIPTS/08-watchdog.sh"
             ;;
         all)
+            # 'cu' is deliberately NOT here. It writes low-level GPU registers,
+            # raises power draw on a board that is easy to underfeed, and has no
+            # benchmark behind it. Opt in with './install.sh cu'.
             run_module perf
             run_module stream
             ;;
@@ -94,6 +99,7 @@ revert_menu() {
         "sunshine:Sunshine host config"
         "tailscale:Tailscale"
         "watchdog:Watchdog + heartbeat"
+        "cu:GPU compute-unit unlock"
         "back:Back to main menu"
     )
     PS3=$'\nChoose revert action: '
@@ -114,6 +120,7 @@ revert_menu() {
             sunshine)  bash "$SCRIPTS/revert/revert-sunshine.sh" ;;
             tailscale) bash "$SCRIPTS/revert/revert-tailscale.sh" ;;
             watchdog)  bash "$SCRIPTS/revert/revert-watchdog.sh" ;;
+            cu)        bash "$SCRIPTS/revert/revert-cu-unlock.sh" ;;
             back) return 0 ;;
         esac
     done

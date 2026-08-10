@@ -430,6 +430,12 @@ PSU trip the board is simply off, and nothing software-side can help. Given how
 easy it is to underfeed a BC-250, budget for that possibility — see the PSU
 warnings in the [README](README.md#hardware-prerequisites).
 
+That limit is worth weighing against the optional
+[CU unlock](README.md#9-gpu-compute-unit-wgp-unlock): it was measured pushing PPT
+to **91 W**, and the one failure class the watchdog cannot save you from is the
+one that extra power draw makes more likely. If you're chasing unattended
+reliability rather than frames, leave it off.
+
 ### The heartbeat
 
 The same module optionally installs `bc250-hb.service`, which writes an

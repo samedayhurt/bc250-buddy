@@ -29,6 +29,7 @@ Or pick a single module:
 ./install.sh sunshine   # Sunshine host (software encode, KMS capture)
 ./install.sh tailscale  # Tailscale, for streaming from outside the LAN
 ./install.sh watchdog   # hardware watchdog + crash forensics heartbeat
+./install.sh cu         # GPU compute-unit unlock (experimental, opt-in)
 ./install.sh verify     # status report
 
 ./install.sh perf       # performance set: mem, gpu, cpu, mit
@@ -66,6 +67,17 @@ BC250_ASSUME_YES=1 ./install.sh all
 
 Full write-up, client setup for Android/Fire TV/desktop/Apple, and a triage
 runbook: **[STREAMING.md](STREAMING.md)**.
+
+### Experimental, opt-in only
+
+| # | Module | Effect |
+|---|---|---|
+| 9 | GPU compute-unit (WGP) unlock | Routes dispatch to all 20 WGP pairs (40 CUs) instead of the 24 CUs amdgpu enumerates |
+
+**Not included in `perf` or `all`** — run `./install.sh cu` explicitly. It writes
+low-level GPU registers, raises power draw on a board whose most common failure
+mode is an underfed 12 V rail, and comes with no benchmark. See
+[module 9](#9-gpu-compute-unit-wgp-unlock).
 
 ### Measured before/after (BC-250 #1, bazzite-deck)
 
@@ -240,6 +252,46 @@ BC250_WD_RUNTIME=60 BC250_WD_HEARTBEAT=yes ./install.sh watchdog
 Only recovers a *kernel* wedge. A VRM or PSU trip leaves the board off and no
 software can help.
 
+### 9. GPU compute-unit (WGP) unlock
+
+**Experimental. Opt-in only — not part of `perf` or `all`.**
+
+The die has 40 CUs in 20 WGP pairs across 4 shader arrays, and amdgpu enumerates
+24. The community `bc250-cu-live-manager` script uses `umr` to rewrite the
+gfx1013 registers (`mmCC_GC_SHADER_ARRAY_CONFIG`, `mmSPI_PG_ENABLE_STATIC_WGP_MASK`,
+`mmRLC_PG_ALWAYS_ON_WGP_MASK`) that control CU enumeration and WGP dispatch.
+
+This module **does not ship that script.** It is community-distributed with no
+license or upstream URL in the file, so bundling it under this repo's MIT terms
+would not be legitimate. Get it from the [Discord](https://discord.com/invite/8eZfFWhczz)
+or [Telegram](https://t.me/BC250public), then:
+
+```bash
+BC250_CU_MANAGER=~/Downloads/bc250-cu-live-manager.sh ./install.sh cu
+```
+
+The module layers `umr` if needed, installs the script to `/usr/local/bin`
+(which is `/var/usrlocal` on Fedora Atomic, so it survives image updates),
+applies the profile, and installs the oneshot boot service that re-applies it.
+
+**Be honest about what you get.** After a full apply the dashboard reports
+`SPI total : 40/40 CUs`, but also `Driver lock: 24/40 CUs active` and
+`active_cu_number=24`. The extra WGPs are routed at the SPI level only; amdgpu's
+own topology is unchanged. Making the driver enumerate all 40 needs the
+`bc250_cc_write_mode` module parameter, which current kernels report as
+*not exposed*. So this is a dispatch-routing change, not a full unlock, and no
+A/B benchmark accompanies it.
+
+**The cost is measurable even if the gain isn't:** PPT was observed peaking at
+**91 W** with it active. Given the PSU warnings above, that is real headroom
+being spent — and a plausible contributor to a VRM trip, which the watchdog
+cannot recover from.
+
+```bash
+sudo bc250-cu-live-manager status     # dashboard
+sensors | grep -iE 'PPT|Tctl'         # watch this after enabling
+```
+
 ---
 
 ## Verification
@@ -267,6 +319,7 @@ bash scripts/revert/revert-wifi.sh
 bash scripts/revert/revert-sunshine.sh
 bash scripts/revert/revert-tailscale.sh
 bash scripts/revert/revert-watchdog.sh
+bash scripts/revert/revert-cu-unlock.sh
 ```
 
 If the system refuses to boot after an overclock, pick the previous `rpm-ostree` deployment from the GRUB menu.
