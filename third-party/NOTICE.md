@@ -12,10 +12,15 @@ exact version this repo was tested against is pinned.
 | | |
 |---|---|
 | **Purpose** | Reads/writes the BC-250 `gfx1013` registers that control CU enumeration and WGP dispatch, via `umr` |
-| **Author** | **Unknown.** The file contains no author, no copyright line, no version, and no upstream URL. |
-| **License** | **None stated.** No SPDX identifier, no LICENSE, no permission grant anywhere in the file. |
-| **Origin** | Circulated in the BC-250 community ([Discord](https://discord.com/invite/8eZfFWhczz) / [Telegram](https://t.me/BC250public)). Its own header describes it as a "BC-250 live CU/WGP manager for CachyOS" and refers to "the known-working CachyOS unlock sequence". |
+| **Upstream** | **[WinnieLV/bc250-cu-live-manager](https://github.com/WinnieLV/bc250-cu-live-manager)** — identified 2026-09-10, after this copy was vendored. The upstream repo is actively developed (last pushed 2026-07-30 as of this writing) and has since grown features this pinned copy does not have, including experimental CPU-core unlock logic. |
+| **License** | **Still none stated** upstream as of 2026-09-10 — no LICENSE file, no SPDX identifier, no permission grant. |
+| **Origin of this copy** | Circulated in the BC-250 community ([Discord](https://discord.com/invite/8eZfFWhczz) / [Telegram](https://t.me/BC250public)) before the upstream repo was known to us. Its own header describes it as a "BC-250 live CU/WGP manager for CachyOS" and refers to "the known-working CachyOS unlock sequence". |
 | **Version pinned here** | `sha256:9443d292f7c06378354119eb77a6661f90ec10749bf4c5d5d95291c44150101c` (38969 bytes) |
+
+> Upstream [issue #9](https://github.com/WinnieLV/bc250-cu-live-manager/issues/9)
+> discusses the same `active_cu_number=24` limitation this repo documents in
+> README module 9 — the driver-side enumeration cap is a known open question
+> upstream, not something unique to this pinned copy.
 
 Verify the copy in this repo matches what was tested:
 
@@ -52,6 +57,7 @@ BC250_CU_MANAGER=/your/own/copy.sh ./install.sh cu
 
 ### Attribution
 
-If you wrote this, or know who did, please open an issue — it should be credited
-and licensed properly, and we would rather link to an upstream than vendor a
-copy.
+The upstream is [WinnieLV/bc250-cu-live-manager](https://github.com/WinnieLV/bc250-cu-live-manager).
+It still carries no license, so this copy remains vendored-with-checksum rather
+than fetched, and remains outside this repo's MIT scope. If upstream gains a
+license, the right move is to stop vendoring and install from there instead.

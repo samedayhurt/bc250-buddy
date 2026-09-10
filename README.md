@@ -1,6 +1,6 @@
 # bc250-buddy
 
-Scripted setup for turning an **ASRock BC-250** (Xbox Series S APU board) into a working, overclocked Steam Machine on **Bazzite**. Built from the excellent [OldLamer YouTube series](https://www.youtube.com/@OldLamer) (Parts I–XV) and tested on bazzite-deck running kernel 6.17.x.
+Scripted setup for turning an **ASRock BC-250** (Xbox Series S APU board) into a working, overclocked Steam Machine on **Bazzite**. Built from the excellent [OldLamer YouTube series](https://www.youtube.com/@OldLamer) (Parts I–XV) and tested on bazzite-deck running kernel 6.17.x. Bazzite 44 (August 2026) jumped to kernel 7.2 — every module here is userspace/SMU/kargs-based, with no DKMS or kernel patches, so nothing should break across that jump, but see [Kernel compatibility](#kernel-compatibility) for known-bad kernel ranges.
 
 It also sets the box up as a **Sunshine/Moonlight streaming host over Tailscale** —
 see **[STREAMING.md](STREAMING.md)** for that half, including the Wi-Fi bug that
@@ -133,15 +133,29 @@ sudo systemctl reboot
 
 Then clone this repo and run `./install.sh`.
 
+## Kernel compatibility
+
+Community docs ([amd-bc250-docs](https://elektricm.github.io/amd-bc250-docs/linux/kernel/))
+report that kernels **6.15.0–6.15.6** and **6.17.8–6.17.10** panic on the
+BC-250; 6.17.11+ works. On Bazzite you get whatever the image ships (6.17.x on
+Bazzite 43, 7.2.x on Bazzite 44) — if an image update leaves you on a bad
+kernel, roll back to the previous deployment from the GRUB menu and pin it
+(`sudo ostree admin pin 0`) until the next image lands.
+
 ---
 
 ## Module details
 
 ### 1. GPU governor
 
-Replaces the older `oberon-governor` with [`cyan-skillfish-governor-smu`](https://github.com/filippor/cyan-skillfish-governor/tree/smu), which matches how the Xbox Series S actually drives this silicon.
+Replaces the older `oberon-governor` with [`cyan-skillfish-governor-smu`](https://github.com/filippor/cyan-skillfish-governor/tree/smu), which matches how the Xbox Series S actually drives this silicon. As of August 2026, `smu` is upstream's **default branch** and still actively maintained.
 
 Layered package: `cyan-skillfish-governor-smu` (via COPR `filippor/bazzite`).
+
+> If you've unlocked the 8th CPU core (see [Ecosystem watch](#ecosystem-watch--not-scripted-here)),
+> GPU clock telemetry gets displaced by the per-core SMU arrays — upstream added
+> a `fix-freq` option (Aug 2026) for exactly that. Irrelevant on a stock 6-core
+> board.
 
 Tune the frequency/voltage curve in `/etc/cyan-skillfish-governor-smu/config.toml`. A safe starting curve:
 
@@ -221,6 +235,14 @@ service.
 
 Sunshine ships in the Bazzite image; this does not install anything.
 
+**Keep Sunshine current.** The September 2026 stable
+([v2026.906.222525](https://github.com/LizardByte/Sunshine/releases/tag/v2026.906.222525))
+fixed **five security advisories** — on Bazzite that means keeping the image
+updated, not layering anything. That release also changed KMS output indexing:
+if you ever set `output_name` to a bare number, reselect the display or use the
+connector name (`DP-1`, `HDMI-A-1`) instead. This module doesn't write
+`output_name`, so a scripted setup is unaffected.
+
 ```bash
 BC250_SW_PRESET=superfast BC250_SW_TUNE=zerolatency BC250_MIN_THREADS=4 \
     ./install.sh sunshine
@@ -270,10 +292,12 @@ routes 10 per row.
 ```
 
 The manager script is **vendored at `third-party/bc250-cu-live-manager.sh`** and
-pinned by checksum. It carries no author, license, or upstream URL, so it sits
-outside this repo's MIT scope — provenance and the audit done before vendoring it
-are in [third-party/NOTICE.md](third-party/NOTICE.md). To use your own copy
-instead:
+pinned by checksum. Its upstream has since been identified —
+[WinnieLV/bc250-cu-live-manager](https://github.com/WinnieLV/bc250-cu-live-manager) —
+but it still carries **no license**, so it stays outside this repo's MIT scope
+and stays vendored rather than fetched. Provenance and the audit done before
+vendoring are in [third-party/NOTICE.md](third-party/NOTICE.md). To use your own
+copy (e.g. current upstream, which has grown features this pin doesn't have):
 
 ```bash
 BC250_CU_MANAGER=/path/to/your/copy.sh ./install.sh cu
@@ -288,9 +312,16 @@ re-applies it after every boot.
 `SPI total : 40/40 CUs`, but also `Driver lock: 24/40 CUs active` and
 `active_cu_number=24`. The extra WGPs are routed at the SPI level only; amdgpu's
 own topology is unchanged. Making the driver enumerate all 40 needs the
-`bc250_cc_write_mode` module parameter, which current kernels report as
-*not exposed*. So this is a dispatch-routing change, not a full unlock, and no
-A/B benchmark accompanies it.
+`bc250_cc_write_mode` amdgpu parameter — which is **not in any stock kernel**;
+it comes from an out-of-tree GPL-2.0 kernel patch,
+[duggasco/bc250-40cu-unlock](https://github.com/duggasco/bc250-40cu-unlock),
+that rewrites the CU registers inside `gfx_v10_0_get_cu_info()` (its author
+measured 1.61× *compute* scaling, at 95 W → 125 W package power). Building a
+patched kernel is out of scope for this repo, and on an atomic image it means
+maintaining your own image. So this module is a dispatch-routing change, not a
+full unlock, and no A/B gaming benchmark accompanies it. The same
+`active_cu_number=24` question is tracked in the manager's own upstream
+([issue #9](https://github.com/WinnieLV/bc250-cu-live-manager/issues/9)).
 
 **The cost is measurable even if the gain isn't:** PPT was observed peaking at
 **91 W** with it active. Given the PSU warnings above, that is real headroom
@@ -357,6 +388,29 @@ Known-affected: Crimson Desert (may already be fixed in Proton Experimental Blee
 
 ---
 
+## Ecosystem watch — not scripted here
+
+Things moving in the BC-250 community (verified on GitHub as of **2026-09-10**)
+that are worth knowing about but deliberately **not** automated by this repo —
+either because they need a patched kernel/Mesa, carry real brick risk, or
+haven't been tested on my boards. Ordered roughly by reward-to-risk:
+
+| Project | What it does | Why it's not a module |
+|---|---|---|
+| [movacx/bc250-control-center](https://github.com/movacx/bc250-control-center) | Actively-maintained GUI: monitoring, governor control, CPU OC, fan curves, 24–40 CU switching, a Decky panel for Game Mode | It's a full alternative frontend to half this repo — install it *instead of* wiring it in. If you want knobs over scripts, start here. |
+| [DryhoppedIPA/bc250-gfx1013-fix](https://github.com/DryhoppedIPA/bc250-gfx1013-fix) | 3 kernel + 3 Mesa patches that turn on the BC-250's disabled GPU **compute (ACE) queues** — ~20–25% FPS in Cyberpunk 2077 from working async compute, Vulkan 1.4 exposed | Requires building a patched kernel *and* Mesa (targets 7.1.5 / Mesa 26.2-rc); on Bazzite that means a custom image. The single most promising perf item on this list if it gets upstreamed. |
+| [duggasco/bc250-40cu-unlock](https://github.com/duggasco/bc250-40cu-unlock) | Kernel patch (`amdgpu bc250_cc_write_mode=3`) for a **full** 40-CU unlock at the driver level — 1.61× measured compute scaling | Patched kernel; +30 W package power on a board that dies by underfed 12 V rail. See module 9 for the no-patch partial version. |
+| [GabriWar/bc250-core-cu-unlock](https://github.com/GabriWar/bc250-core-cu-unlock) | Unlocks the 2 disabled **CPU cores** (6→8) from Linux via SMU message `0x98` — no BIOS flash | Community reports only ~50–60% of boards stable with 8-core + 40-CU combined. **Test your cores before any BIOS-flash variant** — a bad core bricks past software recovery. |
+| [dmorazasanchez/bc250-fsr4](https://github.com/dmorazasanchez/bc250-fsr4) | Custom RADV build making **FSR4 INT8** viable on gfx1013 (rewritten dot-product lowering, ~41% instruction reduction; tested in Cyberpunk 2077) | Custom Mesa build, experimental. |
+| `bc250_memcfg` ([bc-250.com wiki](https://bc-250.com/wiki?article=bios%2F02-bios-and-firmware)) | Sets the VRAM split in CMOS **from Linux**, no BIOS menu round-trip | Small tool, but it edits CMOS — read the wiki page first. |
+
+**BIOS versions**, per the same wiki: **P3.00 = stable default**, P5.00 adds
+ReBAR/PXE/bifurcation with real brick risk, **avoid P4.00**. Hardware video
+encode (VCN) remains **dead** — firmware withheld — so Sunshine stays on
+software encode no matter what you flash.
+
+---
+
 ## Troubleshooting
 
 - **Game crashing (OOM)** — confirm zswap is active: `cat /sys/module/zswap/parameters/enabled` (should be `Y`) and `swapon --show`.
@@ -377,6 +431,9 @@ Known-affected: Crimson Desert (may already be fixed in Proton Experimental Blee
 - **BC-250 Discord (EN)**: <https://discord.com/invite/8eZfFWhczz>
 - **bc250-collective** GitHub org: <https://github.com/bc250-collective>
 - **filippor/cyan-skillfish-governor**: <https://github.com/filippor/cyan-skillfish-governor/tree/smu>
+- **WinnieLV/bc250-cu-live-manager** (upstream of the vendored CU manager): <https://github.com/WinnieLV/bc250-cu-live-manager>
+- **amd-bc250-docs** (community docs site): <https://elektricm.github.io/amd-bc250-docs/>
+- **bc-250.com wiki**: <https://bc-250.com/wiki>
 
 PRs welcome — especially chip-tier overclock tables and notes from revisions I haven't tested.
 

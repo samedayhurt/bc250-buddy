@@ -15,7 +15,8 @@ source "$HERE/lib/common.sh"
 
 require_not_root
 
-WIFI_DEV="${BC250_WIFI_DEV:-$(ls /sys/class/net 2>/dev/null | grep -m1 '^wl' || echo wlan0)}"
+WIFI_DEV="${BC250_WIFI_DEV:-$(find /sys/class/net -maxdepth 1 -name 'wl*' -printf '%f\n' 2>/dev/null | head -n1)}"
+WIFI_DEV="${WIFI_DEV:-wlan0}"
 
 header "5. WiFi Optimization"
 cat <<EOF
