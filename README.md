@@ -1,5 +1,18 @@
 # bc250-buddy
 
+```text
+ ┌─────────────────────────────────────────────────────┐
+ │ ⊙                                                 ⊙ │
+ │    ╔══════════════╗    ▪▪▪ ▪▪▪ ▪▪▪ ▪▪▪    ┌─────┐   │
+ │    ║  ░░░░░░░░░░  ║      GDDR6 16 GB      │ 12V ╞═══╪══
+ │    ║  ░  APU   ░  ║    ▪▪▪ ▪▪▪ ▪▪▪ ▪▪▪    └─────┘   │
+ │    ║  ░░░░░░░░░░  ║                                 │
+ │    ╚══════════════╝    ━━━━━━━━━━━━━━━┫ nvme        │
+ │ ⊙     cyan skillfish                              ⊙ │
+ └─────────────────────────────────────────────────────┘
+      6c zen 2 · 24 cu rdna 2 · 16 gb shared gddr6
+```
+
 Scripted setup for turning an **ASRock BC-250** (Xbox Series S APU board) into a working, overclocked Steam Machine on **Bazzite**. Built from the excellent [OldLamer YouTube series](https://www.youtube.com/@OldLamer) (Parts I–XV) and tested on bazzite-deck running kernel 6.17.x. Bazzite 44 (August 2026) jumped to kernel 7.2 — every module here is userspace/SMU/kargs-based, with no DKMS or kernel patches, so nothing should break across that jump, but see [Kernel compatibility](#kernel-compatibility) for known-bad kernel ranges.
 
 It also sets the box up as a **Sunshine/Moonlight streaming host over Tailscale** —
@@ -16,6 +29,12 @@ Everything here is idempotent, per-step confirmable, and comes with revert scrip
 git clone https://github.com/samedayhurt/bc250-buddy.git
 cd bc250-buddy
 ./install.sh
+```
+
+Or the one-liner (clones to `~/bc250-buddy` and opens the menu):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/samedayhurt/bc250-buddy/main/bootstrap.sh | bash
 ```
 
 Or pick a single module:
